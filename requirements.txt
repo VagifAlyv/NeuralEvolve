@@ -3,4 +3,4 @@ torchvision
 numpy
 matplotlib
 coremltools>=8.0
-scikit-learn
+jupyter

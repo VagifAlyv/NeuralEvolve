@@ -1,71 +1,54 @@
 # NeuralEvolve
 
-A genetic algorithm (NSGA-II) that designs image classifiers for the **Apple Neural Engine**.
+Evolving small image classifiers for the **Apple Neural Engine** with NSGA-II.
 
-It searches for networks that are **accurate, fast on the Neural Engine and small**, all at the same
-time. The algorithm evolves only the design of the network and how much each part is compressed.
-The weights are always learned by normal training (SGD).
+A genetic algorithm searches for networks that are accurate, fast on the Neural Engine and small,
+all at once. Every candidate is trained, converted to Core ML, compressed (palettized), and then
+measured **on the Mac's Neural Engine**. No simulators and no FLOP counts are used as stand-ins.
 
 Semestral project for NIE-MVI (Computational Intelligence Methods), FIT CTU.
 
-## How it works
+## Where things are
 
-1. **One supernetwork for everything.** Training each candidate network would take far too long, so
-   we train one large network once. Every smaller network is a part of it and borrows its weights.
-2. **Every candidate is measured on the real hardware.** Each candidate is converted to Core ML,
-   compressed, and run on the Mac's Neural Engine. Its accuracy, speed and file size all come from
-   that real Core ML model.
-3. **NSGA-II** keeps the networks that no other network beats in all three objectives (the Pareto
-   front), and breeds new networks from them with crossover and mutation.
-4. **Final check.** Networks from the front are trained from scratch and compared with
-   MobileNetV2, a well-known network designed by hand for phones.
+| I want to see... | Look at |
+|---|---|
+| the dataset loading | `data.py` |
+| the genome, mutation, crossover, the network | `model.py` |
+| training and Neural Engine measurement | `measure.py` |
+| NSGA-II, random search, hypervolume | `search.py` |
+| the list of experiments (all 12 setups) | `experiments.py` |
+| the figures | `plots.py` → `figures/` |
+| the raw numbers | `results/` |
+| the notebook (technical part) | `notebook.ipynb` |
+| the documentation | `docs/report.md` |
+| the blog post (presentation) | `docs/blog.md` |
 
-A genome has 31 numbers: the input resolution, and then for each of the 6 stages the depth, width,
-kernel size, expansion and compression bits (4, 6, 8 or 16). See `model.py`.
+## The genome
 
-Data: [Imagenette](https://github.com/fastai/imagenette) (10 ImageNet classes). 1000 training images
-are kept apart to score networks during the search. The official test split is used only for the
-final numbers.
+`r128-b6-2x24k3e6-3x40k5e3-2x80k3e6-1x128k5e1` means: input 128×128, weights stored with 6 bits,
+then 4 stages, each written as `depth x width k kernel e expansion` of MobileNetV2-style blocks.
+There are about 100 million possible networks.
 
-## Files
-
-| File | What it does | Runs on |
-|---|---|---|
-| `model.py` | search space, genome, network, supernetwork | everywhere |
-| `train.py` | data, supernetwork training, training from scratch | GPU (Kaggle) |
-| `search.py` | Core ML measuring, NSGA-II, final measurements | Mac |
-| `kaggle.ipynb` | runs `train.py` on Kaggle's free GPU | Kaggle |
+Objectives (all minimized): validation error, Neural Engine latency, Core ML file size.
 
 ## How to run
 
-Install (Python 3.12, because coremltools does not support newer versions yet):
+Python 3.12 (coremltools does not support newer versions):
 
 ```bash
 python3.12 -m venv .venv
-```
-
-```bash
 .venv/bin/pip install -r requirements.txt
 ```
 
-1. Train the supernetwork on Kaggle (`kaggle.ipynb`, `TASK = "supernetwork"`), then put
-   `supernetwork.pt` into `runs/`.
-2. Search on the Mac (about 8 seconds per network, 2 to 3 hours in total):
+Put `imagenette2-160` into `data/` ([download](https://github.com/fastai/imagenette)).
+Keep the Mac plugged in; `caffeinate -i` stops it from sleeping (sleep ruins the timings).
 
-   ```bash
-   .venv/bin/python search.py search
-   ```
+```bash
+caffeinate -i .venv/bin/python experiments.py search     # all 12 setups, ~12 hours, resumable
+caffeinate -i .venv/bin/python experiments.py fidelity   # short vs long training, ~1 hour
+caffeinate -i .venv/bin/python experiments.py final      # retrain the best networks + MobileNetV2, ~2 hours
+.venv/bin/python plots.py                                 # figures and results/summary.csv
+```
 
-3. Train the front from scratch on Kaggle (`TASK = "scratch"`, with `runs/front.csv` as input), then
-   put the `trained/` folder into `runs/`.
-4. Measure the final networks on the Mac:
-
-   ```bash
-   .venv/bin/python search.py final
-   ```
-
-5. iPhone: open a model from `runs/iphone/` in Xcode, then use *Performance -> Create report* on a
-   connected iPhone.
-
-Results: `runs/evaluations.csv` (every network scored), `runs/front.csv`, `runs/final.csv`,
-`figures/front.png`, `figures/final.png`. Each step continues where it stopped if you start it again.
+Run one setup only: `python experiments.py search nsga2_default`.
+Every evaluation is saved in `results/evaluations.csv`, so a stopped run continues where it stopped.

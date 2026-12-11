@@ -1,26 +1,8 @@
 __pycache__/
-*.pyc
 .ipynb_checkpoints/
 .DS_Store
 .venv/
-venv/
-
-# data, checkpoints, compiled models, logs
-data/
-checkpoints/
-*.pt
-*.pth
-*.mlpackage/
-*.mlmodel
-*.mlmodelc/
-runs/
-lectures/
-
-# local Claude settings
-.claude/settings.local.json
-
-# editor settings
 .vscode/
-
-# old results from the first version of the project
-runs_old/
+data/
+lectures/
+.claude/settings.local.json
