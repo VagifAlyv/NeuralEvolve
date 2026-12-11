@@ -76,7 +76,7 @@ on an M4), converted to Core ML in float16, palettized with k-means to its bit c
 
 **3. NSGA-II evolves the population.** Each generation keeps the networks that no other network
 beats on all three goals at once, and breeds new ones from them with crossover and mutation.
-NSGA-II is written from scratch in [`search.py`](search.py) (about 150 lines).
+NSGA-II is written from scratch in [`search.py`](search.py).
 
 ## Results
 
@@ -205,7 +205,7 @@ Two more experiments:
 - **Data split.** 8469 training images, 1000 held out to guide the search, and the official 3925
   validation images used only for the final test, so the search never sees the test set.
 - **Simple code.** Plain Python, full variable names, no frameworks around the algorithm. The whole
-  project is about 800 lines.
+  project is about 1000 lines.
 
 ## Limitations
 
