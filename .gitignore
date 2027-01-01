@@ -6,3 +6,11 @@ __pycache__/
 data/
 lectures/
 .claude/settings.local.json
+Homeworks/
+.claude/
+results/
+models/
+figures/
+docs/
+.blog.txt
+results_old_training/

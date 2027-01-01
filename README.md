@@ -1,221 +1,120 @@
 # NeuralEvolve
 
-**Evolving neural networks for the Apple Neural Engine, measured on the chip itself.**
+A genetic algorithm (NSGA-II) that designs small image classifiers. It looks for networks with a low error, few parameters and few calculations (FLOPs), trained on [Imagenette](https://github.com/fastai/imagenette) with PyTorch on a Mac.
 
-NeuralEvolve uses a genetic algorithm (NSGA-II) to design small image classifiers that are
-**accurate**, **fast on the Neural Engine** and **small to ship**, all at the same time.
-Every candidate network is trained, converted to Core ML, compressed, and run on the Neural Engine
-of an Apple Silicon Mac. Accuracy, latency and size come from that real model. No simulators, and
-no FLOP counts standing in for speed.
+The best evolved network reaches **80.4% test accuracy with 252,778 parameters**. MobileNetV2, trained the same way, reaches 76.5% with 2,236,682.
 
-<p align="center"><img src="figures/front_nsga2_default.png" width="90%"></p>
+![Our networks against MobileNetV2](figures/final_comparison.png)
 
-> Semestral project for NIE-MVI (Computational Intelligence Methods), FIT CTU in Prague.
-
----
-
-## Contents
-
-- [Why](#why)
-- [How it works](#how-it-works)
-- [Results](#results)
-- [Quick start](#quick-start)
-- [Experiments](#experiments)
-- [Project layout](#project-layout)
-- [Design decisions](#design-decisions)
-- [Limitations](#limitations)
-
----
-
-## Why
-
-Every iPhone, iPad and Apple Silicon Mac has a Neural Engine: a chip built only to run neural
-networks. Apps use it for photos, text recognition, camera effects and more.
-
-Most small networks, such as MobileNet, were designed using **FLOPs** (number of operations) as a
-stand-in for speed. But the Neural Engine has its own preferences. A network with fewer operations
-can run slower than a bigger one. Phone apps also care about **download size**, and Apple's Core ML
-can compress weights down to 4 bits, which changes accuracy in ways that are hard to predict.
-
-So there is no single best network. There is a set of best trade-offs between accuracy, speed and
-size, called the **Pareto front**. NeuralEvolve searches for that front directly on the hardware.
-
-## How it works
-
-```
-             ┌─────────────────────────── NSGA-II ───────────────────────────┐
-             │                                                               │
-  genome ──► build network ──► train 3 epochs ──► Core ML + palettize ──► Neural Engine
-             (PyTorch)          (Mac GPU)          (4/6/8/16-bit weights)    │
-                                                                             ▼
-                                              error · latency (ms) · size (KB)
-                                                                             │
-             ◄──────────── select, crossover, mutate ◄───────────────────────┘
-```
-
-**1. The genome describes a network.** Example:
-
-```
-r128-b6-2x24k3e6-3x40k5e3-2x80k3e6-1x128k5e1
-```
-
-| part | meaning | choices |
-|---|---|---|
-| `r128` | input image is 128×128 | 96, 128, 160 |
-| `b6` | weights compressed to 6 bits | 4, 6, 8, 16 |
-| `2x24k3e6` | stage: 2 blocks, 24 channels, 3×3 kernel, expansion 6 | depth 1–3, 3 widths per stage, kernel 3/5, expansion 1/3/6 |
-
-Four stages of MobileNetV2-style blocks give about **100 million** possible networks.
-
-**2. Every candidate is measured for real.** Each network is trained for 3 epochs (about 30 seconds
-on an M4), converted to Core ML in float16, palettized with k-means to its bit count, and then:
-
-- **error**: Core ML predictions on 1000 held-out images, using the Neural Engine
-- **latency**: median of 300 single-image predictions on the Neural Engine
-- **size**: bytes of the saved `.mlpackage`
-
-**3. NSGA-II evolves the population.** Each generation keeps the networks that no other network
-beats on all three goals at once, and breeds new ones from them with crossover and mutation.
-NSGA-II is written from scratch in [`search.py`](search.py).
+Semestral project for NIE-MVI (Computational Intelligence Methods), FIT CTU in Prague.
 
 ## Results
 
-> Results will be added once the experiments finish. Every number will come from files in
-> [`results/`](results/) and every figure from [`plots.py`](plots.py).
+| Network | Parameters | FLOPs | Test accuracy |
+|---|---|---|---|
+| Large (evolved) | 252,778 | 158 million | **80.4%** |
+| Medium (evolved) | 89,354 | 43 million | 77.7% |
+| MobileNetV2 | 2,236,682 | 153 million | 76.5% |
+| Small (evolved) | 28,842 | 19 million | 74.9% |
 
-The questions the experiments answer:
+All four were trained from zero for 20 epochs on 8,469 photos, with one seed each. With more data or longer training, MobileNetV2 could do better.
 
-1. Does evolution beat random search with the same budget?
-2. Which NSGA-II settings work best (population size, mutation rate, crossover)?
-3. Do FLOPs and parameter counts predict real Neural Engine latency and Core ML size?
-4. Is 3 epochs of training enough to rank networks correctly?
-5. After full training, do the evolved networks beat MobileNetV2 on the Neural Engine?
+The search trained 1,056 networks in 11 experiments. The red ones have the best trade-off between error and FLOPs:
 
-## Quick start
+![All networks, best ones in red](figures/best_networks.png)
 
-**Requirements:** a Mac with Apple Silicon and Python 3.12 (coremltools does not support newer
-Python versions yet).
+Evolution finished slightly ahead of random search for both seeds, but the order changes with the error limit used in the score. The [report](docs/report.md) has the full comparison.
+
+## How it works
+
+A network is a list of three stages, each with a filter size, a number of filters and a number of layers:
+
+```
+[[3, 16, 1], [3, 64, 2], [5, 64, 2]]
+```
+
+1. Start with random networks, train each for 3 epochs and measure its error, parameters and FLOPs.
+2. Make children by mixing the stages of two parents and replacing one stage at random.
+3. Keep the networks that no other network beats, and prefer ones that differ from each other.
+4. Repeat until 96 networks are trained.
+
+NSGA-II is written in plain Python in the notebook, without an optimisation library.
+
+## Run it
+
+You need a Mac with Apple Silicon and Python 3.12.
 
 ```bash
-git clone <this repo>
-cd intelligencemethods
+git clone https://github.com/VagifAlyv/NeuralEvolve.git
+cd NeuralEvolve
 python3.12 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 ```
 
-Download [Imagenette (160 px)](https://s3.amazonaws.com/fast-ai-imageclas/imagenette2-160.tgz)
-and unpack it into `data/`, so that the folder `data/imagenette2-160/train` exists.
+Download [Imagenette 160 px](https://s3.amazonaws.com/fast-ai-imageclas/imagenette2-160.tgz) and unpack it, so that `data/imagenette2-160/train` exists. Then run this once in Python, from the project folder, to create `data/imagenette160.pt`:
 
-Then run the experiments:
-
-```bash
-caffeinate -i .venv/bin/python experiments.py search     # 12 search setups, ~12 hours
-caffeinate -i .venv/bin/python experiments.py fidelity   # short vs long training, ~1 hour
-caffeinate -i .venv/bin/python experiments.py final      # retrain the best networks + MobileNetV2, ~2 hours
-.venv/bin/python plots.py                                 # figures/ and results/summary.csv
-```
-
-**What is `caffeinate`?** A command built into macOS that stops the Mac from sleeping while the
-command after it runs. Without it, the Mac can fall asleep during a long run and the latency
-measurements become meaningless. Keep the Mac plugged in too.
-
-**Stopping and resuming:** every measured network is saved in `results/evaluations.csv` as soon as
-it is done. If a run stops, start the same command again and it continues where it stopped.
-
-**Running a single setup:**
-
-```bash
-caffeinate -i .venv/bin/python experiments.py search nsga2_default
-```
-
-**Trying one network** (in Python or the notebook):
+<details>
+<summary>Data preparation code</summary>
 
 ```python
-from data import load_imagenette
-from model import text_to_genome
-from measure import evaluate
+import os
+import torch
+import torchvision
+from PIL import Image
 
-dataset = load_imagenette()
-evaluate(text_to_genome("r128-b6-2x24k3e6-3x40k5e3-2x80k3e6-1x128k5e1"), dataset, epochs=3)
+def load_folder(folder):
+    images = []
+    labels = []
+    class_names = sorted(os.listdir(folder))
+    class_names = [name for name in class_names if not name.startswith(".")]
+    for label, class_name in enumerate(class_names):
+        class_folder = folder + "/" + class_name
+        for file_name in sorted(os.listdir(class_folder)):
+            image = Image.open(class_folder + "/" + file_name).convert("RGB")
+            scale = 160 / min(image.size)
+            image = image.resize((round(image.width * scale), round(image.height * scale)), Image.BILINEAR)
+            left = (image.width - 160) // 2
+            top = (image.height - 160) // 2
+            image = image.crop((left, top, left + 160, top + 160))
+            images.append(torchvision.transforms.functional.pil_to_tensor(image))
+            labels.append(label)
+    return torch.stack(images), torch.tensor(labels)
+
+images, labels = load_folder("data/imagenette2-160/train")
+test_images, test_labels = load_folder("data/imagenette2-160/val")
+order = torch.randperm(len(labels), generator=torch.Generator().manual_seed(0))
+validation = order[:1000]
+train = order[1000:]
+torch.save({
+    "train_images": images[train], "train_labels": labels[train],
+    "validation_images": images[validation], "validation_labels": labels[validation],
+    "test_images": test_images, "test_labels": test_labels,
+}, "data/imagenette160.pt")
 ```
 
-## Experiments
+</details>
 
-Every search setup gets the same budget: **96 networks**. The default is a population of 16,
-mutation rate 0.15, crossover rate 0.9, 3 training epochs, and the objectives error, latency and size.
-Each setup changes one thing:
+Open `VagifAliyev_semestralproject.ipynb` in VS Code or Jupyter and run the cells from top to bottom.
 
-| setup | change | question |
-|---|---|---|
-| `nsga2_default` | none | the reference |
-| `nsga2_seed1` | another random seed | how much does luck matter? |
-| `random_search`, `random_search_seed1` | no evolution | does evolution help at all? |
-| `population_8`, `population_32` | population size | more generations or more variety? |
-| `mutation_0.05`, `mutation_0.30` | mutation rate | exploring vs refining |
-| `no_crossover` | crossover rate 0 | does mixing parents help? |
-| `flops_instead_of_latency` | optimize FLOPs, not measured latency | is measuring the chip necessary? |
-| `parameters_instead_of_size` | optimize parameter count, not file size | does that miss compression? |
-| `one_epoch_training` | 1 epoch per network | can the search be 3× cheaper? |
+- An experiment is skipped if its file in `results/` already exists. To train again, move `results/` somewhere else first.
+- Ten experiments take about 9 hours on an M4. Keep the Mac plugged in, and run `caffeinate -i` in a terminal so that it does not sleep.
+- Two small test cells write `results/test.csv` and `results/small_test.csv`. Delete both files before running the plots, or they will be counted as experiments.
+- One cell is marked "do not run again". It holds a measurement from before a change in the training code.
 
-Setups are compared by **hypervolume**: the volume of objective space that the final Pareto
-front dominates (higher is better). Setups that optimize a stand-in (FLOPs, parameters, 1 epoch)
-have their front re-scored with the real objectives, so every setup is judged the same way.
+## Files
 
-Two more experiments:
-
-- **fidelity**: 20 random networks trained for 1, 3 and 10 epochs. Do short runs rank them the same
-  way as long runs?
-- **final**: 8 networks from the best front are retrained for 40 epochs and tested on the official
-  Imagenette validation set, next to MobileNetV2 (128 and 160 px, 16- and 8-bit) trained the same way.
-
-## Project layout
-
-```
-├── data.py            loads Imagenette, caches it as tensors
-├── model.py           genome, mutation, crossover, the network
-├── measure.py         training, Core ML conversion, Neural Engine measurement
-├── search.py          NSGA-II, random search, hypervolume
-├── experiments.py     the 12 setups and the fidelity / final experiments
-├── plots.py           all figures and the summary table
-├── notebook.ipynb     walk-through of the code and results
-├── docs/
-│   ├── report.md      technical report
-│   └── blog.md        blog post
-├── results/           raw numbers (csv), written by experiments.py
-└── figures/           plots, written by plots.py
-```
-
-| I want to... | open |
+| Path | Content |
 |---|---|
-| change the search space | `model.py` (the lists at the top) |
-| change how a network is trained or measured | `measure.py` |
-| change the genetic algorithm | `search.py` |
-| add or change an experiment | `experiments.py` (the `CHANGES` dictionary) |
+| `VagifAliyev_semestralproject.ipynb` | all the code, with outputs |
+| `docs/report.md` | method, experiments and results |
+| `docs/blog.md` | a shorter version for general readers |
+| `results/` | every trained network, one CSV per experiment |
+| `results_old_training/` | the first series, before the learning rate was changed |
+| `models/` | weights of the four final networks |
+| `figures/` | the plots |
 
-## Design decisions
+## References
 
-- **Measure, don't predict.** Latency comes from the Neural Engine and size from the Core ML file.
-  This is slower than a lookup table, but nothing has to be trusted.
-- **Compression is part of the genome.** Weight bits are evolved together with the architecture,
-  because the best bit count depends on the network.
-- **Short training as a proxy.** 3 epochs is enough to compare networks, not to finish them. The
-  fidelity experiment checks this, and the final experiment trains the winners properly.
-- **Every network is evaluated at most once.** Results are cached by genome, which also makes runs
-  resumable.
-- **Data split.** 8469 training images, 1000 held out to guide the search, and the official 3925
-  validation images used only for the final test, so the search never sees the test set.
-- **Simple code.** Plain Python, full variable names, no frameworks around the algorithm. The whole
-  project is about 1000 lines.
-
-## Limitations
-
-- One device (M4). Neural Engines differ between chip generations.
-- Latency is measured through Python, which adds a roughly constant overhead to every call.
-- Each network is trained with one seed for 3 epochs, so the error objective is noisy.
-- Imagenette has 10 classes. Results on full ImageNet may differ.
-
-## Acknowledgements
-
-[Imagenette](https://github.com/fastai/imagenette) by fast.ai ·
-[Core ML Tools](https://github.com/apple/coremltools) by Apple ·
-NSGA-II by Deb et al. (2002) · MobileNetV2 by Sandler et al. (2018)
+- NSGA-II: Deb et al., 2002
+- MobileNetV2: Sandler et al., 2018
+- Imagenette: fast.ai
