@@ -4,9 +4,8 @@ A genetic algorithm (NSGA-II) that designs small image classifiers. It looks for
 
 The best evolved network reaches **80.4% test accuracy with 252,778 parameters**. MobileNetV2, trained the same way, reaches 76.5% with 2,236,682.
 
-![Our networks against MobileNetV2](figures/final_comparison.png)
+![My networks against MobileNetV2](figures/final_comparison.png)
 
-Semestral project for NIE-MVI (Computational Intelligence Methods), FIT CTU in Prague.
 
 ## Results
 
